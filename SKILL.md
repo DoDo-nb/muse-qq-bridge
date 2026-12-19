@@ -22,7 +22,8 @@ description: 把 Muse 接入 QQ 官方机器人，在 QQ 里和 Muse 本人聊�
 3. 给 Worker 绑定自定义域名子域，如 `qq.example.com`。验证 `GET /health` 返回 `{"ok":true}`，`GET /peek` 返回队列计数。模拟验证：`POST /webhook` 发 `{"op":13,"d":{"plain_token":"test","event_ts":"123"}}` 应返回 plain_token + 128 位 hex 签名。
 4. Muse 侧装轮询 hook：每 15 秒 `GET /peek`，pending > 0 才唤醒 agent；空队列静默。唤醒后：`POST /claim`（Bearer QUEUE_TOKEN）认领 -> 解析 payload 回复 -> `POST /reply` 发送 -> `POST /done` 标记。claim 会重发超过 10 分钟未 done 的事件，回复前先防重复。
 5. 最后才切 QQ 开放平台：开发设置 -> 事件订阅与回调 -> Webhook，回调地址 `https://<子域名>/webhook`，勾选 C2C 私聊事件（群聊另勾群事件），不要配 IP 白名单（Worker 无固定出口 IP）。
-6. 端到端验收：用户在 QQ 给机器人发私聊，队列 pending 变 1，Muse 回复到 QQ，事件标记 done。
+6. 设置白名单：首次对话后从 claim 结果拿到主人 openid，把 Worker 变量 `ALLOWED_OPENIDS` 设为该 openid（多人逗号分隔），重新部署。此后非名单消息会被直接丢弃。留空表示允许所有人，只适合首次调试。
+7. 端到端验收：用户在 QQ 给机器人发私聊，队列 pending 变 1，Muse 回复到 QQ，事件标记 done。
 
 ## Worker 接口
 

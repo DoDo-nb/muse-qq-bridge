@@ -1,6 +1,6 @@
 // QQ -> Cloudflare Worker + D1 queue -> Muse -> Worker -> QQ
 // Secrets (wrangler secret put): QQ_BOT_SECRET, QUEUE_TOKEN
-// Vars: QQ_APP_ID. Bindings: DB (D1).
+// Vars: QQ_APP_ID, ALLOWED_OPENIDS (comma list, empty = allow all). Bindings: DB (D1).
 
 let keyCache = null;
 let tokenCache = { value: null, expiresAt: 0 };
@@ -75,6 +75,8 @@ async function handleWebhook(req, env) {
     const d = payload.d || {};
     const id = d.id || payload.id;
     const author = d.author?.user_openid || d.author?.member_openid || d.author?.id || null;
+    const allow = (env.ALLOWED_OPENIDS || '').split(',').map(x => x.trim()).filter(Boolean);
+    if (allow.length && !allow.includes(author)) return json({ op: 12, d: 0 }); // not whitelisted: ACK and drop
     await env.DB.prepare(
       `INSERT OR IGNORE INTO events (id,type,author_openid,group_openid,payload,status,received_at)
        VALUES (?,?,?,?,?,'pending',?)`)
@@ -101,15 +103,13 @@ export default {
       if (!authed(req, env)) return json({ error: 'unauthorized' }, 401);
       if (url.pathname === '/claim' && req.method === 'POST') {
         const cutoff = Date.now() - 10 * 60 * 1000;
+        // Atomic claim: one UPDATE ... RETURNING so concurrent pollers never get the same event.
         const { results } = await env.DB.prepare(
-          `SELECT * FROM events WHERE status='pending'
-             OR (status='processing' AND claimed_at < ?) ORDER BY received_at LIMIT 20`)
-          .bind(cutoff).all();
-        for (const e of results) {
-          await env.DB.prepare(
-            `UPDATE events SET status='processing', claimed_at=? WHERE id=?`)
-            .bind(Date.now(), e.id).run();
-        }
+          `UPDATE events SET status='processing', claimed_at=?
+           WHERE id IN (SELECT id FROM events WHERE status='pending'
+             OR (status='processing' AND claimed_at < ?) ORDER BY received_at LIMIT 20)
+           RETURNING *`)
+          .bind(Date.now(), cutoff).all();
         return json({ ok: true, events: results });
       }
       if (url.pathname === '/done' && req.method === 'POST') {
