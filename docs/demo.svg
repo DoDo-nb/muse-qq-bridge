@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="720" height="560" font-family="sans-serif">
+<rect width="720" height="560" fill="#f5f6f8"/>
+<rect width="720" height="72" fill="#ffffff"/>
+<text x="30" y="46" font-size="26" fill="#141414">Muse（QQ 机器人）</text>
+<rect x="430" y="100" width="260" height="56" rx="14" fill="#0099ff"/>
+<text x="452" y="137" font-size="24" fill="#ffffff">你好，你是谁？</text>
+<rect x="30" y="180" width="470" height="92" rx="14" fill="#ffffff"/>
+<text x="52" y="218" font-size="24" fill="#141414">你好！我是 Muse，QQ 这边</text>
+<text x="52" y="254" font-size="24" fill="#141414">已经接通了，直接说就行。</text>
+<rect x="430" y="296" width="260" height="56" rx="14" fill="#0099ff"/>
+<text x="452" y="333" font-size="24" fill="#ffffff">帮我看看这张图</text>
+<rect x="30" y="376" width="470" height="56" rx="14" fill="#ffffff"/>
+<text x="52" y="413" font-size="24" fill="#141414">看过了，图片文件都能发给我。</text>
+<text x="30" y="500" font-size="20" fill="#8c8c8c">示意图 · muse-qq-bridge</text>
+</svg>

@@ -37,3 +37,29 @@ await signedEvent('e-stranger','stranger9');
 console.log('whitelist stranger rows', rows.size);
 await signedEvent('e-owner','owner1');
 console.log('whitelist owner rows', rows.size);
+
+// --- reply: markdown, media, long-text split (fetch stubbed) ---
+const sent = [];
+globalThis.fetch = async (url, opts = {}) => {
+  const u = String(url);
+  if (u.includes('getAppAccessToken'))
+    return Response.json({ access_token: 'tok', expires_in: 7200 });
+  if (u.endsWith('/files'))
+    return Response.json({ file_info: 'FI' });
+  sent.push(JSON.parse(opts.body));
+  return Response.json({ id: 'm' + sent.length });
+};
+const reply = body => worker.fetch(new Request('https://x/reply', {
+  method: 'POST',
+  headers: { authorization: 'Bearer qtok', 'content-type': 'application/json' },
+  body: JSON.stringify(body),
+}), env);
+r = await reply({ target_type: 'c2c', target_id: 'u1', content: '**hi**', format: 'markdown' });
+console.log('markdown', r.status, sent.at(-1).msg_type);
+r = await reply({ target_type: 'c2c', target_id: 'u1', content: '图', media: { file_type: 1, url: 'https://e/a.png' } });
+console.log('media', r.status, sent.at(-1).msg_type, sent.at(-1).media.file_info);
+const before = sent.length;
+r = await reply({ target_type: 'c2c', target_id: 'u1', content: 'x'.repeat(4000), msg_id: 'q1' });
+console.log('split', r.status, 'chunks sent', sent.length - before);
+r = await worker.fetch(new Request('https://x/stats'), env);
+console.log('stats', r.status, JSON.stringify(await r.json()));

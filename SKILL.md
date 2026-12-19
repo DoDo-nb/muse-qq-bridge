@@ -33,6 +33,8 @@ description: 把 Muse 接入 QQ 官方机器人，在 QQ 里和 Muse 本人聊�
 - `POST /claim` / `POST /done` / `POST /reply` -> 需 `Authorization: Bearer <QUEUE_TOKEN>`
 - `/reply` body：`{target_type:"c2c"|"group", target_id, content, msg_id?, format?, media?}`。`format:"markdown"` 发 Markdown（链接写 `[标题](url)`）；`media:{file_type:1图片|2视频|3语音|4文件, url}` 或 `{file_type, file_data:base64}` 发富媒体，可带 content 配文。被动回复窗口单聊 60 分钟/4 次、群聊 5 分钟/5 次，超窗去掉 msg_id 走主动消息；不带 msg_id 即主动消息（提醒、汇报）
 - 入站附件在 payload 的 `d.attachments`，url 会过期，收到立即下载；语音优先读转写文本
+- `/status` 状态页、`/stats` 用量统计（只给计数，不含消息内容）；长回复自动分段、发送失败自动重试；`keyboard` 字段透传按钮菜单
+- QQ 快捷指令约定（hook 里实现）：「状态」回桥接健康、「帮助」回用法；语音回复先生成音频再用 media file_type=3 发送
 - 限流：同一发送者未处理消息达到 10 条后新消息直接丢弃；已完成事件保留 7 天自动清理
 
 ## 故障排查

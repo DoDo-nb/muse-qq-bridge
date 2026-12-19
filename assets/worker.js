@@ -107,6 +107,28 @@ export default {
         return json({ ok: true, pending: row?.pending || 0,
           processing: row?.processing || 0, oldest_pending_at: row?.oldest || null });
       }
+      if (url.pathname === '/stats') {
+        const day = Date.now() - 24 * 3600 * 1000;
+        const row = await env.DB.prepare(
+          `SELECT SUM(status='pending') AS pending, SUM(status='processing') AS processing,
+                  SUM(status='done' AND done_at > ?) AS done_24h,
+                  AVG(CASE WHEN status='done' AND done_at > ? THEN done_at - received_at END) AS avg_ms
+           FROM events`).bind(day, day).first();
+        return json({ ok: true, pending: row?.pending || 0, processing: row?.processing || 0,
+          done_24h: row?.done_24h || 0, avg_reply_ms: Math.round(row?.avg_ms || 0) });
+      }
+      if (url.pathname === '/status') {
+        return new Response(`<!doctype html><meta charset="utf-8"><title>QQ 桥接状态</title>
+<body style="font-family:system-ui;max-width:480px;margin:40px auto;padding:0 16px">
+<h2>QQ 桥接状态</h2><pre id="s">加载中…</pre>
+<script>fetch('/stats').then(r=>r.json()).then(d=>{
+document.getElementById('s').textContent=
+'待处理: '+d.pending+'\n处理中: '+d.processing+
+'\n24 小时已回复: '+d.done_24h+
+'\n平均回复耗时: '+(d.avg_reply_ms/1000).toFixed(1)+' 秒';})
+.catch(()=>document.getElementById('s').textContent='获取失败');</script>`,
+          { headers: { 'content-type': 'text/html; charset=utf-8' } });
+      }
       if (!authed(req, env)) return json({ error: 'unauthorized' }, 401);
       if (url.pathname === '/claim' && req.method === 'POST') {
         const cutoff = Date.now() - 10 * 60 * 1000;
@@ -130,7 +152,7 @@ export default {
       if (url.pathname === '/reply' && req.method === 'POST') {
         // content: text. format: 'text'|'markdown'. media: {file_type:1 image|2 video|3 voice|4 file,
         // url} or {file_type, file_data: base64}. Also used for proactive messages (omit msg_id).
-        const { target_type, target_id, content, msg_id, format, media } = await req.json();
+        const { target_type, target_id, content, msg_id, format, media, keyboard } = await req.json();
         if (!target_id || (!content && !media)) return json({ error: 'target_id and content/media required' }, 400);
         const token = await qqAccessToken(env);
         const base = target_type === 'group'
@@ -153,14 +175,33 @@ export default {
         } else {
           body = { content, msg_type: 0 };
         }
-        if (msg_id) { body.msg_id = msg_id; body.msg_seq = Math.floor(Math.random() * 100000); }
-        const r = await fetch(path, {
-          method: 'POST',
-          headers: { 'content-type': 'application/json', authorization: `QQBot ${token}` },
-          body: JSON.stringify(body),
-        });
-        const d = await r.json().catch(() => ({}));
-        return json({ ok: r.ok, status: r.status, result: d }, r.ok ? 200 : 502);
+        if (keyboard) body.keyboard = keyboard;
+        // Split long text into chunks QQ accepts; retry each send once on failure.
+        const chunks = (!media && content && content.length > 1800)
+          ? content.match(/[\s\S]{1,1800}/g) : [null];
+        let last = null;
+        for (let i = 0; i < chunks.length; i++) {
+          const b = { ...body };
+          if (chunks[i] !== null) {
+            if (format === 'markdown') b.markdown = { content: chunks[i] };
+            else b.content = chunks[i];
+            if (i > 0) delete b.keyboard;
+          }
+          if (msg_id) { b.msg_id = msg_id; b.msg_seq = Math.floor(Math.random() * 100000) + i; }
+          for (let attempt = 0; attempt < 2; attempt++) {
+            try {
+              const r = await fetch(path, {
+                method: 'POST',
+                headers: { 'content-type': 'application/json', authorization: `QQBot ${token}` },
+                body: JSON.stringify(b),
+              });
+              last = { ok: r.ok, status: r.status, result: await r.json().catch(() => ({})) };
+              if (r.ok || r.status < 500) break;
+            } catch (e) { last = { ok: false, status: 0, result: String(e) }; }
+          }
+          if (!last.ok) break;
+        }
+        return json({ ...last, chunks: chunks.length }, last.ok ? 200 : 502);
       }
       return json({ error: 'not found' }, 404);
     } catch (e) {

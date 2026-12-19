@@ -17,6 +17,8 @@ QQ -> Cloudflare Worker + D1 消息队列 -> Muse 定时取消息 -> Worker 回�
 - **零常驻服务器**：不用自己的电脑开机，Cloudflare 免费额度足够
 - 回复延迟约几秒（5 秒轮询），支持单聊/群聊文字、Markdown、图片、文件、语音，Muse 也能主动发消息
 
+![QQ 里和 Muse 聊天示意](docs/demo.svg)
+
 ## 快速开始
 
 1. QQ 开放平台（q.qq.com）创建机器人，拿到 AppID / AppSecret
