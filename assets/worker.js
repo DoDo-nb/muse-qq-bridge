@@ -77,6 +77,10 @@ async function handleWebhook(req, env) {
     const author = d.author?.user_openid || d.author?.member_openid || d.author?.id || null;
     const allow = (env.ALLOWED_OPENIDS || '').split(',').map(x => x.trim()).filter(Boolean);
     if (allow.length && !allow.includes(author)) return json({ op: 12, d: 0 }); // not whitelisted: ACK and drop
+    const backlog = await env.DB.prepare(
+      `SELECT COUNT(*) AS n FROM events WHERE author_openid=? AND status IN ('pending','processing')`)
+      .bind(author).first();
+    if ((backlog?.n || 0) >= 10) return json({ op: 12, d: 0 }); // rate limit: too many unprocessed
     await env.DB.prepare(
       `INSERT OR IGNORE INTO events (id,type,author_openid,group_openid,payload,status,received_at)
        VALUES (?,?,?,?,?,'pending',?)`)
@@ -93,6 +97,9 @@ export default {
       if (url.pathname === '/health') return json({ ok: true });
       if (url.pathname === '/webhook' && req.method === 'POST') return handleWebhook(req, env);
       if (url.pathname === '/peek') {
+        await env.DB.prepare(
+          `DELETE FROM events WHERE status='done' AND done_at < ?`)
+          .bind(Date.now() - 7 * 24 * 3600 * 1000).run().catch(() => {});
         const row = await env.DB.prepare(
           `SELECT SUM(status='pending') AS pending, SUM(status='processing') AS processing,
                   MIN(CASE WHEN status='pending' THEN received_at END) AS oldest
@@ -121,13 +128,31 @@ export default {
         return json({ ok: true, done: ids.length });
       }
       if (url.pathname === '/reply' && req.method === 'POST') {
-        const { target_type, target_id, content, msg_id } = await req.json();
-        if (!target_id || !content) return json({ error: 'target_id/content required' }, 400);
+        // content: text. format: 'text'|'markdown'. media: {file_type:1 image|2 video|3 voice|4 file,
+        // url} or {file_type, file_data: base64}. Also used for proactive messages (omit msg_id).
+        const { target_type, target_id, content, msg_id, format, media } = await req.json();
+        if (!target_id || (!content && !media)) return json({ error: 'target_id and content/media required' }, 400);
         const token = await qqAccessToken(env);
-        const path = target_type === 'group'
-          ? `https://api.sgroup.qq.com/v2/groups/${target_id}/messages`
-          : `https://api.sgroup.qq.com/v2/users/${target_id}/messages`;
-        const body = { content, msg_type: 0 };
+        const base = target_type === 'group'
+          ? `https://api.sgroup.qq.com/v2/groups/${target_id}`
+          : `https://api.sgroup.qq.com/v2/users/${target_id}`;
+        const path = `${base}/messages`;
+        let body;
+        if (media) {
+          const up = await fetch(`${base}/files`, {
+            method: 'POST',
+            headers: { 'content-type': 'application/json', authorization: `QQBot ${token}` },
+            body: JSON.stringify({ file_type: media.file_type, srv_send_msg: false,
+              ...(media.url ? { url: media.url } : { file_data: media.file_data }) }),
+          });
+          const upData = await up.json().catch(() => ({}));
+          if (!up.ok || !upData.file_info) return json({ ok: false, stage: 'upload', result: upData }, 502);
+          body = { msg_type: 7, media: { file_info: upData.file_info }, content: content || '' };
+        } else if (format === 'markdown') {
+          body = { msg_type: 2, markdown: { content } };
+        } else {
+          body = { content, msg_type: 0 };
+        }
         if (msg_id) { body.msg_id = msg_id; body.msg_seq = Math.floor(Math.random() * 100000); }
         const r = await fetch(path, {
           method: 'POST',

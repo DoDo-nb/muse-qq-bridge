@@ -20,7 +20,7 @@ description: 把 Muse 接入 QQ 官方机器人，在 QQ 里和 Muse 本人聊�
    - `QUEUE_TOKEN`：随机生成的队列令牌，同时存一份到 Muse 本地 600 权限文件供轮询用，不要回显
    - `QQ_BOT_SECRET`：只能由用户本人在 Cloudflare 后台填入（Workers > qq-bridge > Settings > Variables and Secrets > Add > Secret），填完必须点 Deploy。不要让用户把 AppSecret 发到聊天里
 3. 给 Worker 绑定自定义域名子域，如 `qq.example.com`。验证 `GET /health` 返回 `{"ok":true}`，`GET /peek` 返回队列计数。模拟验证：`POST /webhook` 发 `{"op":13,"d":{"plain_token":"test","event_ts":"123"}}` 应返回 plain_token + 128 位 hex 签名。
-4. Muse 侧装轮询 hook：每 15 秒 `GET /peek`，pending > 0 才唤醒 agent；空队列静默。唤醒后：`POST /claim`（Bearer QUEUE_TOKEN）认领 -> 解析 payload 回复 -> `POST /reply` 发送 -> `POST /done` 标记。claim 会重发超过 10 分钟未 done 的事件，回复前先防重复。
+4. Muse 侧装轮询 hook：每 5 秒 `GET /peek`，pending > 0 才唤醒 agent；空队列静默。唤醒后：`POST /claim`（Bearer QUEUE_TOKEN）认领 -> 解析 payload 回复 -> `POST /reply` 发送 -> `POST /done` 标记。claim 会重发超过 10 分钟未 done 的事件，回复前先防重复。
 5. 最后才切 QQ 开放平台：开发设置 -> 事件订阅与回调 -> Webhook，回调地址 `https://<子域名>/webhook`，勾选 C2C 私聊事件（群聊另勾群事件），不要配 IP 白名单（Worker 无固定出口 IP）。
 6. 设置白名单：首次对话后从 claim 结果拿到主人 openid，把 Worker 变量 `ALLOWED_OPENIDS` 设为该 openid（多人逗号分隔），重新部署。此后非名单消息会被直接丢弃。留空表示允许所有人，只适合首次调试。
 7. 端到端验收：用户在 QQ 给机器人发私聊，队列 pending 变 1，Muse 回复到 QQ，事件标记 done。
@@ -31,7 +31,9 @@ description: 把 Muse 接入 QQ 官方机器人，在 QQ 里和 Muse 本人聊�
 - `GET /peek` -> `{ok, pending, processing, oldest_pending_at}`（免鉴权，只给计数）
 - `POST /webhook` -> QQ 回调：op=13 地址校验签名、op=1 心跳、op=0 事件先 Ed25519 验签再入队（INSERT OR IGNORE 去重）
 - `POST /claim` / `POST /done` / `POST /reply` -> 需 `Authorization: Bearer <QUEUE_TOKEN>`
-- `/reply` body：`{target_type:"c2c"|"group", target_id, content, msg_id?}`。被动回复窗口单聊 60 分钟/4 次、群聊 5 分钟/5 次，超窗去掉 msg_id 走主动消息
+- `/reply` body：`{target_type:"c2c"|"group", target_id, content, msg_id?, format?, media?}`。`format:"markdown"` 发 Markdown（链接写 `[标题](url)`）；`media:{file_type:1图片|2视频|3语音|4文件, url}` 或 `{file_type, file_data:base64}` 发富媒体，可带 content 配文。被动回复窗口单聊 60 分钟/4 次、群聊 5 分钟/5 次，超窗去掉 msg_id 走主动消息；不带 msg_id 即主动消息（提醒、汇报）
+- 入站附件在 payload 的 `d.attachments`，url 会过期，收到立即下载；语音优先读转写文本
+- 限流：同一发送者未处理消息达到 10 条后新消息直接丢弃；已完成事件保留 7 天自动清理
 
 ## 故障排查
 
