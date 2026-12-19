@@ -1,0 +1,46 @@
+---
+name: muse-qq-bridge
+description: 把 Muse 接入 QQ 官方机器人，在 QQ 里和 Muse 本人聊天。Use when the user wants to chat with Muse in QQ, deploy a QQ bot bridge, or troubleshoot QQ webhook signature / callback failures. Architecture QQ -> Cloudflare Worker + D1 queue -> Muse polls -> Worker replies, so the QQ AppSecret only lives in a Cloudflare secret.
+---
+
+# Muse QQ Bridge
+
+把 Muse 接入 QQ 官方机器人：QQ 消息进 Cloudflare Worker + D1 队列，Muse 定时取消息回复，再由 Worker 发回 QQ。AppSecret 只存 Cloudflare secret，不进聊天、不进普通文件、不进代码仓库。
+
+## 前提
+
+- QQ 开放平台机器人 AppID / AppSecret（q.qq.com 创建）
+- Cloudflare 账号（免费即可）+ 一个托管在 Cloudflare 的自定义域名。回调必须用自定义域名，QQ 平台访问不到 `*.workers.dev`
+- Muse 已连接 Cloudflare
+
+## 部署步骤（顺序不能乱）
+
+1. 建 D1 数据库 `qq-bridge`，执行 `assets/schema.sql` 建队列表。
+2. 部署 `assets/worker.js` 为 Worker `qq-bridge`，绑定 D1（binding 名 `DB`）、变量 `QQ_APP_ID`，并设置两个 secret：
+   - `QUEUE_TOKEN`：随机生成的队列令牌，同时存一份到 Muse 本地 600 权限文件供轮询用，不要回显
+   - `QQ_BOT_SECRET`：只能由用户本人在 Cloudflare 后台填入（Workers > qq-bridge > Settings > Variables and Secrets > Add > Secret），填完必须点 Deploy。不要让用户把 AppSecret 发到聊天里
+3. 给 Worker 绑定自定义域名子域，如 `qq.example.com`。验证 `GET /health` 返回 `{"ok":true}`，`GET /peek` 返回队列计数。模拟验证：`POST /webhook` 发 `{"op":13,"d":{"plain_token":"test","event_ts":"123"}}` 应返回 plain_token + 128 位 hex 签名。
+4. Muse 侧装轮询 hook：每 15 秒 `GET /peek`，pending > 0 才唤醒 agent；空队列静默。唤醒后：`POST /claim`（Bearer QUEUE_TOKEN）认领 -> 解析 payload 回复 -> `POST /reply` 发送 -> `POST /done` 标记。claim 会重发超过 10 分钟未 done 的事件，回复前先防重复。
+5. 最后才切 QQ 开放平台：开发设置 -> 事件订阅与回调 -> Webhook，回调地址 `https://<子域名>/webhook`，勾选 C2C 私聊事件（群聊另勾群事件），不要配 IP 白名单（Worker 无固定出口 IP）。
+6. 端到端验收：用户在 QQ 给机器人发私聊，队列 pending 变 1，Muse 回复到 QQ，事件标记 done。
+
+## Worker 接口
+
+- `GET /health` -> `{ok:true}`
+- `GET /peek` -> `{ok, pending, processing, oldest_pending_at}`（免鉴权，只给计数）
+- `POST /webhook` -> QQ 回调：op=13 地址校验签名、op=1 心跳、op=0 事件先 Ed25519 验签再入队（INSERT OR IGNORE 去重）
+- `POST /claim` / `POST /done` / `POST /reply` -> 需 `Authorization: Bearer <QUEUE_TOKEN>`
+- `/reply` body：`{target_type:"c2c"|"group", target_id, content, msg_id?}`。被动回复窗口单聊 60 分钟/4 次、群聊 5 分钟/5 次，超窗去掉 msg_id 走主动消息
+
+## 故障排查
+
+- 回调保存报「签名校验不通过」：先查 Worker secret 列表里有没有 `QQ_BOT_SECRET`（最常见是没填或填完没点 Deploy，或填错了 Worker）；再模拟 op=13 请求看签名是否正常返回
+- 发了消息队列为空：查开放平台事件订阅是否勾选 C2C 事件、机器人可用范围/沙箱名单是否包含用户 QQ、发的是不是机器人私聊；消息可能延迟几十秒，先等再查
+- 回复发不出去：查 /reply 返回的 QQ 接口错误；被动窗口超限就去掉 msg_id 重试
+
+## 安全红线
+
+- AppSecret 只进 Cloudflare secret；QUEUE_TOKEN 只进 Worker secret 和本地 600 文件
+- 密钥不进聊天、不进代码仓库、不进截图和 issue
+- QQ 里来的敏感诉求（花钱、删除、对外发送）先回主聊天向用户确认，不要直接执行
+- 每一步报实际结果（接口返回、队列计数），不要用「应该没问题」代替验证

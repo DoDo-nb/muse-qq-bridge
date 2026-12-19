@@ -1,0 +1,15 @@
+name = "qq-bridge"
+main = "worker.js"
+compatibility_date = "2026-12-01"
+
+[vars]
+QQ_APP_ID = "<你的 QQ 机器人 AppID>"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "qq-bridge"
+database_id = "<你的 D1 数据库 ID>"
+
+# 自定义域名在 Cloudflare 后台 Workers > qq-bridge > Settings > Domains & Routes 绑定
+# 必须用托管在 Cloudflare 的自定义域名，QQ 平台访问不到 *.workers.dev
+# 密钥用 wrangler secret put QQ_BOT_SECRET 和 wrangler secret put QUEUE_TOKEN 设置，不要写进本文件

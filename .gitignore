@@ -1,0 +1,5 @@
+.queue-token
+.env
+wrangler.toml
+node_modules/
+.dev.vars
