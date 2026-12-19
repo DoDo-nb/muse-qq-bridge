@@ -114,8 +114,12 @@ export default {
                   SUM(status='done' AND done_at > ?) AS done_24h,
                   AVG(CASE WHEN status='done' AND done_at > ? THEN done_at - received_at END) AS avg_ms
            FROM events`).bind(day, day).first();
+        const { results: daily } = await env.DB.prepare(
+          `SELECT date(done_at/1000,'unixepoch','+8 hours') AS day, COUNT(*) AS n
+           FROM events WHERE status='done' AND done_at > ?
+           GROUP BY day ORDER BY day`).bind(Date.now() - 7 * 24 * 3600 * 1000).all();
         return json({ ok: true, pending: row?.pending || 0, processing: row?.processing || 0,
-          done_24h: row?.done_24h || 0, avg_reply_ms: Math.round(row?.avg_ms || 0) });
+          done_24h: row?.done_24h || 0, avg_reply_ms: Math.round(row?.avg_ms || 0), daily });
       }
       if (url.pathname === '/status') {
         return new Response(`<!doctype html><meta charset="utf-8"><title>QQ 桥接状态</title>
@@ -125,7 +129,8 @@ export default {
 document.getElementById('s').textContent=
 '待处理: '+d.pending+'\n处理中: '+d.processing+
 '\n24 小时已回复: '+d.done_24h+
-'\n平均回复耗时: '+(d.avg_reply_ms/1000).toFixed(1)+' 秒';})
+'\n平均回复耗时: '+(d.avg_reply_ms/1000).toFixed(1)+' 秒'+
+'\n\n近 7 天回复量:\n'+(d.daily||[]).map(x=>x.day+' '+'█'.repeat(Math.min(x.n,30))+' '+x.n).join('\n');})
 .catch(()=>document.getElementById('s').textContent='获取失败');</script>`,
           { headers: { 'content-type': 'text/html; charset=utf-8' } });
       }
@@ -136,7 +141,7 @@ document.getElementById('s').textContent=
         const { results } = await env.DB.prepare(
           `UPDATE events SET status='processing', claimed_at=?
            WHERE id IN (SELECT id FROM events WHERE status='pending'
-             OR (status='processing' AND claimed_at < ?) ORDER BY received_at LIMIT 20)
+             OR (status='processing' AND claimed_at < ?) ORDER BY (payload LIKE '%紧急%' OR payload LIKE '%"content":"!%') DESC, received_at LIMIT 20)
            RETURNING *`)
           .bind(Date.now(), cutoff).all();
         return json({ ok: true, events: results });
