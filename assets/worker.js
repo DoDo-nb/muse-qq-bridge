@@ -1,6 +1,6 @@
 // QQ -> Cloudflare Worker + D1 queue -> Muse -> Worker -> QQ
 // Secrets (wrangler secret put): QQ_BOT_SECRET, QUEUE_TOKEN
-// Vars: QQ_APP_ID, ALLOWED_OPENIDS (comma list, empty = allow all). Bindings: DB (D1).
+// Vars: QQ_APP_ID, ALLOWED_OPENIDS (people), ALLOWED_GROUPS (groups); empty = allow all. Bindings: DB (D1).
 
 let keyCache = null;
 let tokenCache = { value: null, expiresAt: 0 };
@@ -77,6 +77,9 @@ async function handleWebhook(req, env) {
     const author = d.author?.user_openid || d.author?.member_openid || d.author?.id || null;
     const allow = (env.ALLOWED_OPENIDS || '').split(',').map(x => x.trim()).filter(Boolean);
     if (allow.length && !allow.includes(author)) return json({ op: 12, d: 0 }); // not whitelisted: ACK and drop
+    const allowGroups = (env.ALLOWED_GROUPS || '').split(',').map(x => x.trim()).filter(Boolean);
+    if (d.group_openid && allowGroups.length && !allowGroups.includes(d.group_openid))
+      return json({ op: 12, d: 0 }); // group not whitelisted: ACK and drop
     const backlog = await env.DB.prepare(
       `SELECT COUNT(*) AS n FROM events WHERE author_openid=? AND status IN ('pending','processing')`)
       .bind(author).first();

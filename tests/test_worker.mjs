@@ -63,3 +63,29 @@ r = await reply({ target_type: 'c2c', target_id: 'u1', content: 'x'.repeat(4000)
 console.log('split', r.status, 'chunks sent', sent.length - before);
 r = await worker.fetch(new Request('https://x/stats'), env);
 console.log('stats', r.status, JSON.stringify(await r.json()));
+
+// --- group whitelist ---
+const env3 = { ...env, ALLOWED_GROUPS: 'group-ok' };
+const groupEvent = (id, gid) => {
+  const body = JSON.stringify({ op: 0, t: 'GROUP_AT_MESSAGE_CREATE', id,
+    d: { id: id + 'm', content: 'hi', group_openid: gid, author: { member_openid: 'm1' } } });
+  return { body };
+};
+async function signed(envX, body) {
+  const { privateKey } = await (async () => {
+    let seed = envX.QQ_BOT_SECRET; while (seed.length < 32) seed += envX.QQ_BOT_SECRET;
+    const prefix = Uint8Array.from('302e020100300506032b657004220420'.match(/../g).map(h => parseInt(h, 16)));
+    const pkcs8 = new Uint8Array(prefix.length + 32);
+    pkcs8.set(prefix); pkcs8.set(new TextEncoder().encode(seed.slice(0, 32)), prefix.length);
+    return { privateKey: await crypto.subtle.importKey('pkcs8', pkcs8, { name: 'Ed25519' }, true, ['sign']) };
+  })();
+  const ts = String(Math.floor(Date.now() / 1000));
+  const sig = await crypto.subtle.sign('Ed25519', privateKey, new TextEncoder().encode(ts + body));
+  return new Request('https://x/webhook', { method: 'POST', body,
+    headers: { 'x-signature-timestamp': ts,
+      'x-signature-ed25519': [...new Uint8Array(sig)].map(b => b.toString(16).padStart(2, '0')).join('') } });
+}
+const rowsBefore = rows.size;
+await worker.fetch(await signed(env3, groupEvent('e-gbad', 'group-bad').body), env3);
+await worker.fetch(await signed(env3, groupEvent('e-gok', 'group-ok').body), env3);
+console.log('group whitelist bad dropped, ok queued:', rows.size - rowsBefore === 1);

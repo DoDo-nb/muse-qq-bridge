@@ -12,7 +12,7 @@ QQ -> Cloudflare Worker + D1 消息队列 -> Muse 定时取消息 -> Worker 回�
 
 - **密钥不出 Cloudflare**：QQ AppSecret 只存 Worker secret，发送也走 Worker，Muse 侧永远接触不到密钥
 - **消息不丢**：D1 队列持久化，Muse 重启期间的消息不会丢，认领有防重复和超时重发
-- **主人白名单**：`ALLOWED_OPENIDS` 只回复名单里的人，其他人消息直接丢弃
+- **主人白名单 + 群白名单**：`ALLOWED_OPENIDS` 只回复名单里的人，其他人消息直接丢弃
 - **原子认领**：多个轮询同时取消息也不会重复回复
 - **零常驻服务器**：不用自己的电脑开机，Cloudflare 免费额度足够
 - 回复延迟约几秒（5 秒轮询），支持单聊/群聊文字、Markdown、图片、文件、语音，Muse 也能主动发消息
