@@ -14,6 +14,7 @@ Highlights:
 - **Owner whitelist**: `ALLOWED_OPENIDS` — only listed people get replies, everyone else is dropped
 - **No lost messages**: D1 queue with atomic claim and timeout redelivery, no duplicate replies
 - **Text, Markdown, images, files, voice**: inbound attachments and voice transcripts, outbound media via `/reply`
+- **Status & admin pages**: `/status` for health and reply charts; password-protected `/admin` to inspect events, search, export CSV, and unstick the queue
 - **Proactive messages**: Muse can message you first (reminders, task reports)
 - **No always-on server**: Cloudflare free tier is enough; reply latency is a few seconds
 

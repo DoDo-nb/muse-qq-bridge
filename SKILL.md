@@ -33,7 +33,9 @@ description: 把 Muse 接入 QQ 官方机器人，在 QQ 里和 Muse 本人聊�
 - `POST /claim` / `POST /done` / `POST /reply` -> 需 `Authorization: Bearer <QUEUE_TOKEN>`
 - `/reply` body：`{target_type:"c2c"|"group", target_id, content, msg_id?, format?, media?}`。`format:"markdown"` 发 Markdown（链接写 `[标题](url)`）；`media:{file_type:1图片|2视频|3语音|4文件, url}` 或 `{file_type, file_data:base64}` 发富媒体，可带 content 配文。被动回复窗口单聊 60 分钟/4 次、群聊 5 分钟/5 次，超窗去掉 msg_id 走主动消息；不带 msg_id 即主动消息（提醒、汇报）
 - 入站附件在 payload 的 `d.attachments`，url 会过期，收到立即下载；语音优先读转写文本
-- `/status` 状态页、`/stats` 用量统计（只给计数，不含消息内容）；长回复自动分段、发送失败自动重试；`keyboard` 字段透传按钮菜单
+- `/status` 状态页（极简白 + 深色模式，7 天/24 小时图表、响应耗时、队列等待时长）、`/stats` 用量统计（只给计数，不含消息内容，含 `daily`/`hourly`/`oldest_pending_at`）；长回复自动分段、发送失败自动重试；`keyboard` 字段透传按钮菜单
+- `/admin` 管理页：密码登录后看最近事件、筛选/搜索、导出 CSV、放回卡住的处理中（`/admin/api/requeue`）、清空待处理（`/admin/api/clear`）。启用方式：把管理密码的 SHA-256 hex 存为 Worker 变量/secret `ADMIN_PW_HASH`（不存明文）；管理页公网可达，密码务必用长随机串，不要用短密码
+- 守护进程约定：每 3 分钟查一次 `/peek`，`oldest_pending_at` 距今超过 2 分钟说明积压，自动接管 claim 处理并报告；正常时静默
 - QQ 快捷指令约定（hook 里实现）：「状态」回桥接健康、「帮助」回用法；语音回复先生成音频再用 media file_type=3 发送
 - 限流：同一发送者未处理消息达到 10 条后新消息直接丢弃；已完成事件保留 7 天自动清理
 
